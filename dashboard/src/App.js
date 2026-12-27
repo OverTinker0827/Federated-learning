@@ -68,7 +68,7 @@ function App() {
             className={`tab-btn ${activeTab === 'clients' ? 'active' : ''}`}
             onClick={() => setActiveTab('clients')}
           >
-            Clients ({numClients})
+            Clients
           </button>
           <button
             className={`tab-btn ${activeTab === 'logs' ? 'active' : ''}`}
@@ -102,9 +102,9 @@ function App() {
             />
           )}
           {activeTab === 'clients' && (
-            <ClientControl numClients={numClients} serverRunning={serverRunning} serverConfig={serverConfig} />
+            <ClientControl serverRunning={serverRunning} serverConfig={serverConfig} />
           )}
-          {activeTab === 'logs' && <LogsViewer numClients={numClients} />}
+          {activeTab === 'logs' && <LogsViewer />}
           {activeTab === 'test' && <TestPanel />}
           {activeTab === 'model' && <ModelBuilder serverRunning={serverRunning} />}
         </main>

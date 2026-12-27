@@ -1,4 +1,5 @@
 import argparse
+import socket
 import os
 import torch
 from torch.utils.data import TensorDataset, DataLoader
@@ -37,6 +38,7 @@ class Client:
 
         try:
             self.client_id = self.comms.recieve_id()
+            self.comms.send_hello({"hostname": socket.gethostname(), "type": "computer"})
         except Exception as e:
             print(f"Failed to initialize client: {e}")
             self.client_id = None
@@ -174,8 +176,7 @@ def main():
         print(f"Error loading preprocessed data: {e}")
         return
 
-    store = torch.load(pt_path, weights_only=False).get("metadata", {}).get("store", "local store")
-    print(f"Loaded {len(X_train)} local listings for '{store}' from '{os.path.basename(pt_path)}'")
+    print(f"Loaded {len(X_train)} local listings on {socket.gethostname()} from '{os.path.basename(pt_path)}'")
     print(f"X_train shape: {X_train.shape}, y_train shape: {y_train.shape}")
 
     device = torch.device(args.device)

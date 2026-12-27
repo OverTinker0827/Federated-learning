@@ -12,8 +12,8 @@ weights leave the device.
 
 | Participant | Store (mock data) | Runs on |
 |---|---|---|
-| client1 | TechHub Electronics (1,600 listings) | laptop, PyTorch |
-| client2 | Urban Threads Boutique (1,500 listings) | laptop, PyTorch |
+| client1 | Electronics-heavy partition (1,600 listings) | laptop, PyTorch |
+| client2 | Fashion and beauty partition (1,500 listings) | laptop, PyTorch |
 | client3 (dashboard card) | Grama Connect, village marketplace (1,200 listings) | **phone**, JS in Chrome |
 | server | 1,500-listing held-out test set | laptop |
 
@@ -74,8 +74,8 @@ and Fruits & Spices. Prices are in ₹.
   links here.
 
 ### 6. Run a round
-In the dashboard, set `num_clients = 3` (the default), click **Start Server**, then
-**Start All** on the Clients tab. Alternatively, tap **Join federation** on the
+In the dashboard, set `num_clients` to the number of clients you will connect (1 for a phone-only demo), click **Start Server**, then
+start clients from the Clients tab, which lists every client connected to the server by hostname. Alternatively, tap **Join federation** on the
 phone's On-device AI screen. The phone trains automatically each round, even
 while you keep browsing the shop. The On-device AI screen shows:
 * the round progress steps (download → train → upload → aggregate)

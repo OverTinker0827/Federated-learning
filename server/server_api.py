@@ -70,6 +70,7 @@ class ServerAPI:
         self.app.route('/predict', methods=['POST'])(self.predict)
         self.app.route('/feature-info', methods=['GET'])(self.get_feature_info)
         self.app.route('/round-metrics', methods=['GET'])(self.get_round_metrics)
+        self.app.route('/clients', methods=['GET'])(self.get_clients)
         self.app.route('/model-config', methods=['GET'])(self.get_model_config)
         self.app.route('/model-config', methods=['POST'])(self.save_model_config)
 
@@ -86,6 +87,20 @@ class ServerAPI:
         except Exception as e:
             self.log(f'Error getting metrics: {e}', 'ERROR')
             return jsonify({'error': str(e)}), 500
+
+    def get_clients(self):
+        """Clients currently connected to the FL server (written by server.py)."""
+        import json
+        data = {'clients': [], 'required': Config.NUM_CLIENTS, 'round': 0}
+        path = os.path.join(os.path.dirname(__file__), 'connected_clients.json')
+        if self.is_running and os.path.exists(path):
+            try:
+                with open(path) as fh:
+                    data.update(json.load(fh))
+            except Exception:
+                pass
+        data['running'] = self.is_running
+        return jsonify(data), 200
 
     def get_model_config(self):
         """Current MLP architecture, presets and builder limits (dashboard Model Builder)."""

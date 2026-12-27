@@ -7,6 +7,7 @@ import asyncio
 import struct
 import io
 import json
+import time
 from config import Config
 
 DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -18,8 +19,11 @@ TEST_RESULTS_PATH = os.path.join(HERE, "test_results.json")
 ROUND_METRICS_PATH = os.path.join(HERE, "round_metrics.json")
 MODEL_CONFIG_PATH = os.path.join(HERE, "model_config.json")      # written by the dashboard Model Builder
 GLOBAL_ARCH_PATH = os.path.join(HERE, "global_model_arch.json")  # architecture of global_weights.pth
+CLIENTS_PATH = os.path.join(HERE, "connected_clients.json")      # live client list for the dashboard
 
 clients = {}          
+client_info = {}      # cid -> {hostname, type, address, connected_at, last_round}
+current_round = 0
 client_count = 0
 next_client_id=1
 clients_lock = asyncio.Lock()
@@ -72,31 +76,61 @@ async def recv_weights(reader, device="cpu"):
         print(f"Error receiving weights: {e}")
         return None
 
+def write_clients():
+    """Snapshot of connected clients for the dashboard (server_api.py /clients)."""
+    try:
+        rows = [{"id": cid, **client_info[cid]} for cid in sorted(clients) if cid in client_info]
+        with open(CLIENTS_PATH, "w") as fh:
+            json.dump({"clients": rows, "required": Config.NUM_CLIENTS, "round": current_round}, fh, indent=1)
+    except Exception as e:
+        print(f"Could not write client list: {e}")
+
+
+async def read_hello(reader):
+    """Optional hello sent by clients right after receiving their ID: 4-byte length + JSON."""
+    try:
+        n = struct.unpack("!I", await asyncio.wait_for(reader.readexactly(4), timeout=3))[0]
+        if 0 < n <= 4096:
+            return json.loads((await asyncio.wait_for(reader.readexactly(n), timeout=3)).decode())
+    except Exception:
+        pass
+    return {}
+
+
 async def handle_client(reader, writer):
     global client_count, next_client_id
 
     async with clients_lock:
         client_id = next_client_id
         next_client_id += 1
-        clients[client_id] = (reader, writer)
-        client_count += 1
-
-    if client_count == Config.NUM_CLIENTS:
-        all_clients_connected.set()
 
     addr = writer.get_extra_info("peername")
-    print(f"Client {client_id} connected from {addr}")
 
-    # Send client_id
+    # Send client_id, then read the client's hello (hostname, type) before it joins training
     try:
         writer.write(struct.pack("!I", client_id))
         await writer.drain()
     except Exception as e:
         print(f"Failed to send client ID: {e}")
-        async with clients_lock:
-            clients.pop(client_id, None)
-            client_count -= 1
         return
+    hello = await read_hello(reader)
+    hostname = str(hello.get("hostname") or (addr[0] if addr else f"client-{client_id}"))[:64]
+
+    async with clients_lock:
+        clients[client_id] = (reader, writer)
+        client_info[client_id] = {
+            "hostname": hostname,
+            "type": str(hello.get("type") or "unknown")[:16],
+            "address": addr[0] if addr else None,
+            "connected_at": time.time(),
+            "last_round": 0,
+        }
+        client_count += 1
+        write_clients()
+
+    print(f"Client {client_id} ({hostname}) connected from {addr} [{client_count}/{Config.NUM_CLIENTS}]")
+    if client_count == Config.NUM_CLIENTS:
+        all_clients_connected.set()
 
     try:
         # Keep connection alive until training is complete
@@ -112,10 +146,12 @@ async def handle_client(reader, writer):
     except Exception as e:
         print(f"Client {client_id} error: {e}")
     finally:
-        print(f"Client {client_id} disconnected")
+        print(f"Client {client_id} ({hostname}) disconnected")
         async with clients_lock:
             clients.pop(client_id, None)
+            client_info.pop(client_id, None)
             client_count -= 1
+            write_clients()
             if client_count < Config.NUM_CLIENTS and not training_complete.is_set():
                 all_clients_connected.clear()
                 stopped.set()
@@ -277,6 +313,8 @@ async def federated_training():
         print(f"\n--- Round {round_num}/{Config.ROUNDS} ---")
 
         try:
+            global current_round
+            current_round = round_num
             print(f"Broadcasting global model to {len(clients)} client(s)")
             # the architecture travels with the weights so every client builds the same network
             await broadcast_weights({"arch": arch, "state": global_model.state_dict()})
@@ -305,6 +343,10 @@ async def federated_training():
             else:
                 print(f"Round {round_num} aggregation complete")
             write_round_metrics(history, 'training')
+            for cid in updates:
+                if cid in client_info:
+                    client_info[cid]['last_round'] = round_num
+            write_clients()
 
         except Exception as e:
             print(f"Error during training round: {e}")
@@ -350,6 +392,7 @@ async def federated_training():
     await asyncio.sleep(2)
 
 async def main():
+    write_clients()
     server = await asyncio.start_server(handle_client, Config.HOST, PORT)
     print(f"Server listening on {Config.HOST}:{PORT}")
 

@@ -2,9 +2,30 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ServerAPI, ClientAPI } from '../services/api';
 import './LogsViewer.css';
 
-function LogsViewer({ numClients }) {
+function LogsViewer() {
   const [selectedSource, setSelectedSource] = useState('server');
   const [selectedClient, setSelectedClient] = useState(1);
+  const [available, setAvailable] = useState([]);   // client services that are running, with hostnames
+
+  useEffect(() => {
+    if (selectedSource !== 'client') return undefined;
+    const scan = async () => {
+      const rows = await Promise.all(ClientAPI.listIds().map(async (id) => {
+        try {
+          const s = await ClientAPI.getStatus(id);
+          return { id, hostname: s.hostname || `client ${id}`, type: s.type };
+        } catch {
+          return null;
+        }
+      }));
+      const up = rows.filter(Boolean);
+      setAvailable(up);
+      if (up.length && !up.some((c) => c.id === selectedClient)) setSelectedClient(up[0].id);
+    };
+    scan();
+    const t = setInterval(scan, 3000);
+    return () => clearInterval(t);
+  }, [selectedSource, selectedClient]);
   const [logs, setLogs] = useState('');
   const [loading, setLoading] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -112,9 +133,10 @@ function LogsViewer({ numClients }) {
               onChange={(e) => setSelectedClient(parseInt(e.target.value))}
               className="select-input"
             >
-              {Array.from({ length: numClients }, (_, i) => (
-                <option key={i + 1} value={i + 1}>
-                  {ClientAPI.getClientConfig(i + 1)?.label || `Client ${i + 1}`}
+              {available.length === 0 && <option value={selectedClient}>No client services running</option>}
+              {available.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.type === 'phone' ? '📱' : '💻'} {c.hostname} (:{ClientAPI.getPort(c.id)})
                 </option>
               ))}
             </select>

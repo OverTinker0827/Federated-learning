@@ -285,3 +285,6 @@
   border: 2px solid #38bdf8;
   box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12);
 }
+
+.section-title { margin: 20px 0 10px; font-size: 16px; color: #374151; }
+.empty-state { padding: 16px; border: 1px dashed #d1d5db; border-radius: 8px; color: #6b7280; background: #fafafa; }

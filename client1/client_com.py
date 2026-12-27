@@ -2,6 +2,7 @@ import socket
 import struct
 import torch
 import io
+import json
 
 class Client_Com:
     def __init__(self, server_ip, port):
@@ -55,6 +56,11 @@ class Client_Com:
             print(f"Failed to receive client ID: {e}")
             self.connected = False
             raise
+
+    def send_hello(self, info):
+        """Tell the server who we are (hostname, type) right after receiving our ID."""
+        payload = json.dumps(info).encode()
+        self.client.sendall(struct.pack("!I", len(payload)) + payload)
 
     def recieve_weights(self):
         try:

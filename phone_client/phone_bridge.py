@@ -135,6 +135,11 @@ class PhoneBridge:
         except Exception:
             return None
 
+    def phone_hostname(self):
+        """Phones don't expose a hostname to the browser; use the device name/model it reports."""
+        d = self.device or {}
+        return d.get("name") or d.get("model") or "android-phone"
+
     def phone_online(self):
         return time.time() - self.phone_last_seen < 6
 
@@ -196,6 +201,8 @@ class PhoneBridge:
             with self.lock:
                 self.sock = s
             self.fl_client_id = struct.unpack("!I", self._recv_exact(s, 4))[0]
+            hello = json.dumps({"hostname": self.phone_hostname(), "type": "phone"}).encode()
+            s.sendall(struct.pack("!I", len(hello)) + hello)
             with self.lock:
                 self.status = "waiting_for_round"
             self.log(f"Connected to FL server - assigned federated client ID {self.fl_client_id}")
@@ -337,6 +344,7 @@ class PhoneBridge:
             return {
                 "client_id": DASHBOARD_CLIENT_ID,
                 "type": "phone",
+                "hostname": self.phone_hostname(),
                 "running": self.running,
                 "training": self.status == "phone_training",
                 "progress": pct,

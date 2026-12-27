@@ -20,6 +20,7 @@ Usage:
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import logging
+import socket
 import subprocess
 import os
 import sys
@@ -84,6 +85,8 @@ class ClientAPI:
         try:
             return jsonify({
                 'client_id': self.client_id,
+                'hostname': socket.gethostname(),
+                'type': 'computer',
                 'running': self.is_running,
                 'training': self.is_training,
                 'progress': self.training_progress,

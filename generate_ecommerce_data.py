@@ -4,9 +4,9 @@ Generate mock e-commerce marketplace data for the federated learning demo.
 
 Each participant is a different seller with its own (non-IID) catalogue:
 
-    client1  TechHub Electronics         mostly electronics, premium prices
-    client2  Urban Threads Boutique      fashion + beauty
-    client3  Casa & Garden Outlet        home + sports (optional 4th client)
+    client1  mostly electronics, premium prices
+    client2  fashion + beauty
+    client3  home + sports (optional extra client)
     phone    Grama Connect (on-device)   village marketplace seller on a phone
     server   held-out marketplace sample used to evaluate the global model
 
@@ -44,19 +44,19 @@ HOLIDAY_SENSITIVITY = {"electronics": 0.55, "fashion": 0.40, "home": 0.25, "beau
 
 SEGMENTS = {
     "client1": dict(
-        name="TechHub Electronics", n=1600,
+        name="client1", n=1600,
         cat_p={"electronics": 0.72, "home": 0.12, "sports": 0.08, "fashion": 0.04, "beauty": 0.04},
         price_mult=1.25, rating=(4.4, 0.25), reviews_scale=600, photos=(6, 11), ship=(1, 5),
         free_ship_p=0.7, promo_p=0.25,
     ),
     "client2": dict(
-        name="Urban Threads Boutique", n=1500,
+        name="client2", n=1500,
         cat_p={"fashion": 0.58, "beauty": 0.32, "home": 0.05, "sports": 0.03, "electronics": 0.02},
         price_mult=1.0, rating=(4.2, 0.35), reviews_scale=250, photos=(3, 9), ship=(2, 7),
         free_ship_p=0.5, promo_p=0.3,
     ),
     "client3": dict(
-        name="Casa & Garden Outlet", n=1400,
+        name="client3", n=1400,
         cat_p={"home": 0.6, "sports": 0.28, "electronics": 0.06, "fashion": 0.03, "beauty": 0.03},
         price_mult=0.9, rating=(4.0, 0.4), reviews_scale=150, photos=(2, 8), ship=(3, 10),
         free_ship_p=0.35, promo_p=0.15,

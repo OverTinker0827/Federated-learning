@@ -1,7 +1,7 @@
 {
-  "_comment": "Dashboard client cards. client3 is the Android phone, reached through phone_client/phone_bridge.py. client4 is the optional third laptop client (client3/ folder).",
-  "client1": { "ip": "127.0.0.1", "port": "6001", "label": "TechHub Electronics (laptop)" },
-  "client2": { "ip": "127.0.0.1", "port": "6002", "label": "Urban Threads Boutique (laptop)" },
-  "client3": { "ip": "127.0.0.1", "port": "7000", "label": "Grama Connect (Android phone)", "type": "phone" },
-  "client4": { "ip": "127.0.0.1", "port": "6003", "label": "Casa & Garden Outlet (laptop)" }
+  "_comment": "Client services the dashboard can start/stop on this machine. Only services that respond are shown; cards are labelled with the hostname each service reports. client3 is the phone bridge (phone_client/phone_bridge.py).",
+  "client1": { "ip": "127.0.0.1", "port": "6001" },
+  "client2": { "ip": "127.0.0.1", "port": "6002" },
+  "client3": { "ip": "127.0.0.1", "port": "7000", "type": "phone" },
+  "client4": { "ip": "127.0.0.1", "port": "6003" }
 }

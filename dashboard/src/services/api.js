@@ -95,6 +95,11 @@ export const ServerAPI = {
     }
   },
 
+  async getClients() {
+    const response = await axios.get(`${this.baseURL}/clients`);
+    return response.data;
+  },
+
   async getModelConfig() {
     const response = await axios.get(`${this.baseURL}/model-config`);
     return response.data;
@@ -118,6 +123,11 @@ export const ServerAPI = {
 
 // Client API service
 export const ClientAPI = {
+  // ids of the client services listed in client_config.json (client1 -> 1, ...)
+  listIds: () => Object.keys(clientConfig)
+    .filter((k) => /^client\d+$/.test(k))
+    .map((k) => parseInt(k.slice(6), 10)),
+
   getClientConfig: (clientId) => {
     return clientConfig[`client${clientId}`] || null;
   },

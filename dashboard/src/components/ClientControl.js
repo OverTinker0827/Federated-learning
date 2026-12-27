@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ClientAPI } from '../services/api';
+import React, { useState, useEffect, useCallback } from 'react';
+import { ServerAPI, ClientAPI } from '../services/api';
 import './ClientControl.css';
 
 const PHASE_TEXT = {
@@ -13,236 +13,181 @@ const PHASE_TEXT = {
   error: 'Error',
 };
 
-const isPhone = (id) => ClientAPI.getClientConfig(id)?.type === 'phone';
+const ago = (t) => {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
+};
+const icon = (type) => (type === 'phone' ? '📱' : '💻');
 
-function ClientControl({ numClients, serverRunning, serverConfig }) {
-  const [clients, setClients] = useState([]);
+function ClientControl({ serverRunning, serverConfig }) {
+  const [connected, setConnected] = useState({ clients: [], required: serverConfig?.num_clients || 0, round: 0 });
+  const [launchers, setLaunchers] = useState([]);   // reachable client APIs on this machine
   const [loading, setLoading] = useState({});
-  const [message, setMessage] = useState('');
-  const [messageType, setMessageType] = useState('');
+  const [message, setMessage] = useState(null);
 
-  // Poll status so the phone's live progress shows up without clicking Refresh
+  const refresh = useCallback(async () => {
+    try {
+      setConnected(await ServerAPI.getClients());
+    } catch {
+      setConnected((c) => ({ ...c, clients: [] }));
+    }
+    const ids = ClientAPI.listIds();
+    const rows = await Promise.all(ids.map(async (id) => {
+      try {
+        return { id, ...(await ClientAPI.getStatus(id)) };
+      } catch {
+        return null;   // not running on this machine: hide it
+      }
+    }));
+    setLaunchers(rows.filter(Boolean));
+  }, []);
+
   useEffect(() => {
-    const t = setInterval(() => {
-      for (let id = 1; id <= numClients; id++) checkClientStatus(id);
-    }, 2000);
+    refresh();
+    const t = setInterval(refresh, 2000);
     return () => clearInterval(t);
-  }, [numClients]);
+  }, [refresh]);
 
-  // Initialize clients
-  useEffect(() => {
-    const initializeClients = () => {
-      const clientList = Array.from({ length: numClients }, (_, i) => ({
-        id: i + 1,
-        running: false,
-        training: false,
-        progress: 0,
-        error: null
-      }));
-      setClients(clientList);
-      // Check status of all clients
-      clientList.forEach(client => checkClientStatus(client.id));
-    };
-    initializeClients();
-  }, [numClients]);
-
-  const checkClientStatus = async (clientId) => {
-    try {
-      const status = await ClientAPI.getStatus(clientId);
-      setClients(prev => prev.map(c =>
-        c.id === clientId
-          ? {
-              ...c, running: status.running, training: status.training, progress: status.progress || 0, error: null,
-              phase: status.phase, round: status.round, phoneOnline: status.phone_online, device: status.device
-            }
-          : c
-      ));
-    } catch (error) {
-      setClients(prev => prev.map(c =>
-        c.id === clientId
-          ? { ...c, running: false, error: 'Connection failed' }
-          : c
-      ));
-    }
+  const show = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage(null), 3000);
   };
 
-  const showMessage = (text, type = 'success') => {
-    setMessage(text);
-    setMessageType(type);
-    setTimeout(() => setMessage(''), 3000);
-  };
-
-  const handleStartClient = async (clientId) => {
+  const start = async (id) => {
+    setLoading((l) => ({ ...l, [id]: true }));
     try {
-      setLoading(prev => ({ ...prev, [clientId]: true }));
-      const config = {
-        // address/port of the raw TCP FL server, as seen from the client processes on this laptop
+      const flPort = parseInt(process.env.REACT_APP_FL_PORT, 10) || serverConfig?.fl_port || 8765;
+      await ClientAPI.startClient(id, {
         server_ip: process.env.REACT_APP_SERVER_HOST || '127.0.0.1',
-        server_port: parseInt(process.env.REACT_APP_FL_PORT, 10) || serverConfig?.fl_port || 8765,
-        fl_port: parseInt(process.env.REACT_APP_FL_PORT, 10) || serverConfig?.fl_port || 8765,
-        epochs: serverConfig?.epochs || 1
-      };
-      await ClientAPI.startClient(clientId, config);
-      await checkClientStatus(clientId);
-      showMessage(`Client ${clientId} started successfully!`, 'success');
-    } catch (error) {
-      showMessage(`Failed to start client ${clientId}: ${error.message}`, 'error');
+        server_port: flPort,
+        fl_port: flPort,
+        epochs: serverConfig?.epochs || 1,
+      });
+      show('Client started');
+      refresh();
+    } catch (e) {
+      show(`Failed to start client: ${e.response?.data?.error || e.message}`, 'error');
     } finally {
-      setLoading(prev => ({ ...prev, [clientId]: false }));
+      setLoading((l) => ({ ...l, [id]: false }));
     }
   };
 
-  const handleStopClient = async (clientId) => {
+  const stop = async (id) => {
+    setLoading((l) => ({ ...l, [id]: true }));
     try {
-      setLoading(prev => ({ ...prev, [clientId]: true }));
-      await ClientAPI.stopClient(clientId);
-      await checkClientStatus(clientId);
-      showMessage(`Client ${clientId} stopped successfully!`, 'success');
-    } catch (error) {
-      showMessage(`Failed to stop client ${clientId}: ${error.message}`, 'error');
+      await ClientAPI.stopClient(id);
+      show('Client stopped');
+      refresh();
+    } catch (e) {
+      show(`Failed to stop client: ${e.response?.data?.error || e.message}`, 'error');
     } finally {
-      setLoading(prev => ({ ...prev, [clientId]: false }));
+      setLoading((l) => ({ ...l, [id]: false }));
     }
   };
+
+  const { clients, required, round } = connected;
 
   return (
     <div className="client-control">
       <div className="clients-header">
-        <h2>Client Management</h2>
-        <p className="subtitle">Total Clients: {numClients}</p>
+        <h2>Clients</h2>
+        <p className="subtitle">
+          Connected to server: <b>{clients.length}</b>{required ? ` / ${required} required` : ''}
+          {serverRunning && round ? ` · round ${round}` : ''}
+        </p>
       </div>
 
       {!serverRunning && (
-        <div className="warning-banner">
-          ⚠️ Server is not running. Some features may not be available.
-        </div>
+        <div className="warning-banner">⚠️ Server is not running. Start it from Server Control; clients can connect once it is up.</div>
       )}
 
-      <div className="clients-grid">
-        {clients.map(client => (
-          <div key={client.id} className={`client-card ${isPhone(client.id) ? 'phone-card' : ''}`}>
-            <div className="card-header">
-              <h3>
-                {isPhone(client.id) ? '📱 ' : '💻 '}Client {client.id}
-                <span className="client-label">{ClientAPI.getClientConfig(client.id)?.label || ''}</span>
-              </h3>
-              <div className={`status-dot ${client.running ? 'running' : 'stopped'}`} title={client.running ? 'Running' : 'Stopped'} />
-            </div>
-
-            <div className="card-body">
-              <div className="info-row">
-                <span className="label">Status:</span>
-                <span className={`status-text ${client.running ? 'running' : 'stopped'}`}>
-                  {client.running ? '● Running' : '○ Stopped'}
-                </span>
+      <h3 className="section-title">Connected now</h3>
+      {clients.length === 0 ? (
+        <div className="empty-state">
+          No clients connected. Open the phone app and tap <b>Join federation</b>, or start a client below.
+        </div>
+      ) : (
+        <div className="clients-grid">
+          {clients.map((c) => (
+            <div key={c.id} className={`client-card ${c.type === 'phone' ? 'phone-card' : ''}`}>
+              <div className="card-header">
+                <h3>{icon(c.type)} {c.hostname}</h3>
+                <div className="status-dot running" title="Connected" />
               </div>
-
-              {isPhone(client.id) && (
-                <>
-                  <div className="info-row">
-                    <span className="label">Phone app:</span>
-                    <span className={`status-text ${client.phoneOnline ? 'running' : 'stopped'}`}>
-                      {client.phoneOnline ? `● Online${client.device?.name ? ` (${client.device.name})` : ''}` : '○ Not connected'}
-                    </span>
-                  </div>
-                  {client.running && (
-                    <div className="info-row">
-                      <span className="label">Phase:</span>
-                      <span>{PHASE_TEXT[client.phase] || client.phase}{client.round ? ` · round ${client.round}` : ''}</span>
-                    </div>
-                  )}
-                  {client.device?.battery != null && (
-                    <div className="info-row">
-                      <span className="label">Battery:</span>
-                      <span>{client.device.battery}%{client.device.charging ? ' ⚡' : ''} · {client.device.cores || '?'} cores</span>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {client.training && (
-                <div className="info-row">
-                  <span className="label">Training:</span>
-                  <span className="training-indicator">In Progress ({client.progress}%)</span>
-                </div>
-              )}
-
-              {client.error && (
-                <div className="info-row error">
-                  <span className="label">Error:</span>
-                  <span className="error-text">{client.error}</span>
-                </div>
-              )}
-
-              {client.training && (
-                <div className="progress-bar">
-                  <div className="progress-fill" style={{ width: `${client.progress}%` }}></div>
-                </div>
-              )}
+              <div className="card-body">
+                <div className="info-row"><span className="label">Type:</span><span>{c.type}</span></div>
+                <div className="info-row"><span className="label">Address:</span><span>{c.address || '–'}</span></div>
+                <div className="info-row"><span className="label">FL client ID:</span><span>{c.id}</span></div>
+                <div className="info-row"><span className="label">Connected:</span><span>{ago(c.connected_at)}</span></div>
+                <div className="info-row"><span className="label">Last update:</span><span>{c.last_round ? `round ${c.last_round}` : '–'}</span></div>
+              </div>
             </div>
-
-            <div className="card-footer">
-              <button
-                className="btn btn-success btn-small"
-                onClick={() => handleStartClient(client.id)}
-                disabled={client.running || loading[client.id] || !serverRunning}
-              >
-                {loading[client.id] ? '...' : 'Start'}
-              </button>
-              <button
-                className="btn btn-danger btn-small"
-                onClick={() => handleStopClient(client.id)}
-                disabled={!client.running || loading[client.id]}
-              >
-                {loading[client.id] ? '...' : 'Stop'}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="quick-actions">
-        <button
-          className="btn btn-primary"
-          onClick={() => {
-            clients.forEach(c => {
-              if (!c.running && serverRunning) {
-                handleStartClient(c.id);
-              }
-            });
-          }}
-          disabled={!serverRunning || clients.every(c => c.running)}
-        >
-          Start All
-        </button>
-        <button
-          className="btn btn-danger"
-          onClick={() => {
-            clients.forEach(c => {
-              if (c.running) {
-                handleStopClient(c.id);
-              }
-            });
-          }}
-          disabled={!clients.some(c => c.running)}
-        >
-          Stop All
-        </button>
-        <button
-          className="btn btn-secondary"
-          onClick={() => {
-            clients.forEach(c => checkClientStatus(c.id));
-          }}
-        >
-          Refresh Status
-        </button>
-      </div>
-
-      {message && (
-        <div className={`message message-${messageType}`}>
-          {message}
+          ))}
         </div>
       )}
+
+      <h3 className="section-title">Clients available on this machine</h3>
+      {launchers.length === 0 ? (
+        <div className="empty-state">No client services found. Run <code>start_demo.sh</code> or a client's <code>run_api.py</code>.</div>
+      ) : (
+        <div className="clients-grid">
+          {launchers.map((l) => {
+            const url = `${ClientAPI.getBaseURL(l.id)}:${ClientAPI.getPort(l.id)}`;
+            return (
+              <div key={l.id} className={`client-card ${l.type === 'phone' ? 'phone-card' : ''}`}>
+                <div className="card-header">
+                  <h3>{icon(l.type)} {l.hostname || url}</h3>
+                  <div className={`status-dot ${l.running ? 'running' : 'stopped'}`} />
+                </div>
+                <div className="card-body">
+                  <div className="info-row"><span className="label">Service:</span><span>{url}</span></div>
+                  <div className="info-row">
+                    <span className="label">Status:</span>
+                    <span className={`status-text ${l.running ? 'running' : 'stopped'}`}>{l.running ? '● Running' : '○ Stopped'}</span>
+                  </div>
+                  {l.type === 'phone' && (
+                    <>
+                      <div className="info-row">
+                        <span className="label">Phone app:</span>
+                        <span className={`status-text ${l.phone_online ? 'running' : 'stopped'}`}>
+                          {l.phone_online ? '● Online' : '○ Not connected'}
+                        </span>
+                      </div>
+                      {l.running && (
+                        <div className="info-row">
+                          <span className="label">Phase:</span>
+                          <span>{PHASE_TEXT[l.phase] || l.phase}{l.round ? ` · round ${l.round}` : ''}</span>
+                        </div>
+                      )}
+                      {l.device?.battery != null && (
+                        <div className="info-row">
+                          <span className="label">Battery:</span>
+                          <span>{l.device.battery}%{l.device.charging ? ' ⚡' : ''} · {l.device.cores || '?'} cores</span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {l.training && (
+                    <div className="progress-bar"><div className="progress-fill" style={{ width: `${l.progress}%` }} /></div>
+                  )}
+                </div>
+                <div className="card-footer">
+                  <button className="btn btn-success btn-small" onClick={() => start(l.id)}
+                    disabled={l.running || loading[l.id] || !serverRunning}>
+                    {loading[l.id] ? '...' : 'Start'}
+                  </button>
+                  <button className="btn btn-danger btn-small" onClick={() => stop(l.id)}
+                    disabled={!l.running || loading[l.id]}>
+                    {loading[l.id] ? '...' : 'Stop'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {message && <div className={`message message-${message.type}`}>{message.text}</div>}
     </div>
   );
 }
